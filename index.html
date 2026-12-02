@@ -108,6 +108,10 @@ input[type=range]{width:100%;height:30px;accent-color:var(--ink);margin:14px 0 8
 .gr i.now{box-shadow:0 0 0 2px var(--ink) inset;transform:scaleY(1.15)}
 .trrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
 .trrow input{width:74px;height:46px;border:0;border-radius:12px;background:var(--soft);text-align:center;font-size:16px;font-weight:600}
+.keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;align-items:center;font-size:15px}
+.keys>span:nth-child(odd){white-space:nowrap}
+kbd{display:inline-block;min-width:30px;padding:3px 8px;border-radius:8px;background:var(--soft);box-shadow:inset 0 -2px 0 var(--line);font:600 13px Inter,sans-serif;text-align:center}
+@media(hover:none) and (pointer:coarse){#keysCard{display:none}}
 .err{color:var(--aD);font-size:14px;margin:8px 0 0}
 @media(prefers-reduced-motion:reduce){.gr i,.chip,.play{transition:none}}
 </style></head><body>
@@ -126,7 +130,7 @@ input[type=range]{width:100%;height:30px;accent-color:var(--ink);margin:14px 0 8
     </div>
     <div class="meter" id="meter" aria-hidden="true"><i id="lvl"></i><b id="thrMark"></b></div>
   </div>
-  <p class="hint">Hits that cross the white line count. Space starts and stops.</p>
+  <p class="hint">Hits that cross the white line count. On a keyboard: Space starts, F and J tap along, ? shows all keys.</p>
 </section>
 <section class="panel">
   <div class="card"><h2>Rhythm</h2>
@@ -178,6 +182,24 @@ input[type=range]{width:100%;height:30px;accent-color:var(--ink);margin:14px 0 8
   <div class="card"><h2>Speed trainer</h2>
     <label class="tg"><input type="checkbox" id="trOn"> Speed up automatically</label>
     <div class="trrow">Add <input type="number" id="trStep" min="1" max="20" aria-label="BPM to add"> BPM every <input type="number" id="trEvery" min="1" max="32" aria-label="Cycles"> cycles, up to <input type="number" id="trMax" min="30" max="240" aria-label="Max BPM"></div>
+  </div>
+  <div class="card" id="keysCard"><h2>Keyboard</h2>
+    <p class="note" style="margin-bottom:12px">Tap F (layer B, left hand) and J (layer A, right hand) along with the click to practice without drums. Key taps are scored like drum hits.</p>
+    <div class="keys">
+      <span><kbd>Space</kbd></span><span>Start / stop</span>
+      <span><kbd>F</kbd> <kbd>D</kbd></span><span>Tap layer B</span>
+      <span><kbd>J</kbd> <kbd>K</kbd></span><span>Tap layer A</span>
+      <span><kbd>↑</kbd> <kbd>↓</kbd></span><span>Tempo ±1 (hold Shift for ±5)</span>
+      <span><kbd>Q</kbd> <kbd>W</kbd></span><span>Layer A − / +</span>
+      <span><kbd>O</kbd> <kbd>P</kbd></span><span>Layer B − / +</span>
+      <span><kbd>S</kbd></span><span>Swap layers</span>
+      <span><kbd>1</kbd>–<kbd>0</kbd></span><span>Presets, in order</span>
+      <span><kbd>T</kbd></span><span>Tap tempo</span>
+      <span><kbd>M</kbd></span><span>Mic on / off</span>
+      <span><kbd>C</kbd></span><span>Calibrate</span>
+      <span><kbd>A</kbd> <kbd>B</kbd> <kbd>X</kbd></span><span>Score layer A, layer B, or both</span>
+      <span><kbd>R</kbd></span><span>Reset timing stats</span>
+    </div>
   </div>
 </section>
 </main>
@@ -372,12 +394,16 @@ function onDet(d){
   $('meter').classList.add('flash');clearTimeout(flashT);flashT=setTimeout(()=>$('meter').classList.remove('flash'),80);
   if(cal.on){let b=null;for(const c of cal.times)if(c<=d.t)b=c;if(b!==null){const r=d.t-b;if(r>=0&&r<0.45)cal.raw.push(r)}return}
   if(!playing){setLast('Heard you','Press Start to score your hits','');return}
-  const t=d.t-latMs/1000,cand=S.score==='a'?hitT.a.map(x=>[x,'a']):S.score==='b'?hitT.b.map(x=>[x,'b']):[...hitT.a.map(x=>[x,'a']),...hitT.b.map(x=>[x,'b'])];
+  scoreHit(d.t-latMs/1000,S.score==='both'?['a','b']:[S.score],'');
+}
+function scoreHit(t,layers,how){
+  const cand=layers.flatMap(l=>hitT[l].map(x=>[x,l]));
+  if(cur)for(const l of layers){const i=cur['i'+l],n=cur[l];cand.push([i<n?cur.start+i*cur.dur/n:cur.start+cur.dur,l])}
   let best=null;for(const c of cand)if(!best||Math.abs(t-c[0])<Math.abs(t-best[0]))best=c;
   if(!best)return;
   const ms=Math.round((t-best[0])*1000),am=Math.abs(ms),g=am<=30?'good':am<=60?'ok':'off';
   results.push({ms,g});if(results.length>500)results.shift();
-  setLast(am<=10?'Right on':ms<0?`${am} ms early`:`${am} ms late`,`Layer ${best[1].toUpperCase()} · ${g==='good'?'nice':g==='ok'?'close':'off the beat'}`,g);
+  setLast(am<=10?'Right on':ms<0?`${am} ms early`:`${am} ms late`,`${how}Layer ${best[1].toUpperCase()} · ${g==='good'?'nice':g==='ok'?'close':'off the beat'}`,g);
   addMark(t,g);stats();chart();
 }
 function addMark(t,g){
@@ -473,7 +499,38 @@ $('acc').onchange=e=>{S.acc=e.target.checked;save()};
 $('trOn').onchange=e=>{S.tr=e.target.checked;save()};
 const num=(id,key,lo,hi)=>$(id).onchange=e=>{S[key]=clamp(parseInt(e.target.value)||lo,lo,hi);ui()};
 num('trStep','trStep',1,20);num('trEvery','trEvery',1,32);num('trMax','trMax',30,240);
-document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.repeat)return;if(e.code==='Space'){e.preventDefault();toggle()}});
+// ---------- keyboard ----------
+function keyTap(l){
+  if(!playing||!ctx){setLast('Press Start','Then tap F and J along with the click','');return}
+  const pad=$('meter');pad.classList.add('flash');clearTimeout(flashT);flashT=setTimeout(()=>pad.classList.remove('flash'),80);
+  scoreHit(heardNow(),[l],'Key · ');
+}
+const KEYS={
+  Space:()=>toggle(),
+  KeyF:()=>keyTap('b'),KeyD:()=>keyTap('b'),
+  KeyJ:()=>keyTap('a'),KeyK:()=>keyTap('a'),
+  ArrowUp:e=>{S.bpm=clamp(S.bpm+(e.shiftKey?5:1),30,240);ui()},
+  ArrowDown:e=>{S.bpm=clamp(S.bpm-(e.shiftKey?5:1),30,240);ui()},
+  KeyQ:()=>setRatio(S.a-1,S.b),KeyW:()=>setRatio(S.a+1,S.b),
+  KeyO:()=>setRatio(S.a,S.b-1),KeyP:()=>setRatio(S.a,S.b+1),
+  KeyS:()=>setRatio(S.b,S.a),
+  KeyT:()=>$('tap').click(),
+  KeyM:()=>$('mic').click(),
+  KeyC:()=>$('cal').click(),
+  KeyR:()=>$('reset').click(),
+  KeyA:()=>{S.score='a';ui()},KeyB:()=>{S.score='b';ui()},KeyX:()=>{S.score='both';ui()},
+  Slash:()=>{const k=$('keysCard');k.scrollIntoView({behavior:'smooth',block:'center'})}
+};
+for(let n=1;n<=9;n++)KEYS['Digit'+n]=()=>{const p=PRE[n-1];if(p)setRatio(p[0],p[1])};
+KEYS.Digit0=()=>{const p=PRE[9];if(p)setRatio(p[0],p[1])};
+document.addEventListener('keydown',e=>{
+  if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
+  const tag=e.target.tagName;
+  if(tag==='INPUT'&&e.target.type!=='checkbox'&&e.target.type!=='range')return;
+  if(tag==='INPUT'&&e.target.type==='range'&&/^Arrow/.test(e.code))return;
+  const f=KEYS[e.code];if(!f)return;
+  e.preventDefault();f(e);
+});
 if(S.lat!==null)latShow(S.lat,true);else latShow(120,false);
 grid();ui();stats();
 }
